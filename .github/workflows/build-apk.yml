@@ -1,0 +1,54 @@
+name: Build SpendGuard APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Kotlin CLI & SDK packages
+        run: |
+          sdkmanager --install "platform-tools" "build-tools;34.0.0" "platforms;android-34"
+          curl -sSL https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip -o /tmp/kotlinc.zip
+          unzip -q /tmp/kotlinc.zip -d /opt
+          echo "/opt/kotlinc/bin" >> $GITHUB_PATH
+
+      - name: Compile, package, sign APK
+        run: |
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          PLATFORM="$ANDROID_HOME/platforms/android-34/android.jar"
+          mkdir -p build/gen build/obj build/apk
+
+          "$BUILD_TOOLS/aapt2" compile --dir res -o build/res.zip
+          "$BUILD_TOOLS/aapt2" link -o build/apk/unsigned.apk -I "$PLATFORM" -R build/res.zip --manifest AndroidManifest.xml --java build/gen
+
+          find src -name "*.kt" > build/sources.txt
+          kotlinc @build/sources.txt -classpath "$PLATFORM" -d build/obj
+          "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output build/apk $(find build/obj -name "*.class")
+
+          cp build/apk/unsigned.apk build/apk/aligned.apk
+          (cd build/apk && zip -q aligned.apk classes.dex)
+          "$BUILD_TOOLS/zipalign" -f 4 build/apk/aligned.apk build/apk/aligned_final.apk
+
+          keytool -genkeypair -v -keystore build/debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SpendGuard"
+          "$BUILD_TOOLS/apksigner" sign --ks build/debug.keystore --ks-pass pass:android \
+            --ks-key-alias androiddebugkey --key-pass pass:android \
+            --out build/SpendGuard.apk build/apk/aligned_final.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SpendGuard-apk
+          path: build/SpendGuard.apk
