@@ -29,17 +29,27 @@ jobs:
         run: |
           BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
           PLATFORM="$ANDROID_HOME/platforms/android-34/android.jar"
-          mkdir -p build/gen build/obj build/apk
+          KOTLIN_STDLIB="/opt/kotlinc/lib/kotlin-stdlib.jar"
+          mkdir -p build/gen build/obj build/apk build/dex
 
           "$BUILD_TOOLS/aapt2" compile --dir res -o build/res.zip
           "$BUILD_TOOLS/aapt2" link -o build/apk/unsigned.apk -I "$PLATFORM" -R build/res.zip --auto-add-overlay --manifest AndroidManifest.xml --java build/gen
 
           find src -name "*.kt" > build/sources.txt
-          kotlinc @build/sources.txt -classpath "$PLATFORM" -d build/obj
-          "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output build/apk $(find build/obj -name "*.class")
+          kotlinc @build/sources.txt -classpath "$PLATFORM:$KOTLIN_STDLIB" -language-version 1.9 -api-version 1.9 -d build/obj
+
+          "$BUILD_TOOLS/d8" --min-api 24 --lib "$PLATFORM" --classpath "$KOTLIN_STDLIB" --output build/dex $(find build/obj -name "*.class")
+          "$BUILD_TOOLS/d8" --min-api 24 --lib "$PLATFORM" --output build/apk "$KOTLIN_STDLIB"
 
           cp build/apk/unsigned.apk build/apk/aligned.apk
-          (cd build/apk && zip -q aligned.apk classes.dex)
+          (
+            cd build/apk
+            zip -q aligned.apk classes.dex
+            if [ -f ../dex/classes.dex ]; then
+              cp ../dex/classes.dex classes2.dex
+              zip -q aligned.apk classes2.dex
+            fi
+          )
           "$BUILD_TOOLS/zipalign" -f 4 build/apk/aligned.apk build/apk/aligned_final.apk
 
           keytool -genkeypair -v -keystore build/debug.keystore -storepass android \
