@@ -32,7 +32,7 @@ jobs:
           mkdir -p build/gen build/obj build/apk
 
           "$BUILD_TOOLS/aapt2" compile --dir res -o build/res.zip
-          "$BUILD_TOOLS/aapt2" link -o build/apk/unsigned.apk -I "$PLATFORM" -R build/res.zip --manifest AndroidManifest.xml --java build/gen
+          "$BUILD_TOOLS/aapt2" link -o build/apk/unsigned.apk -I "$PLATFORM" -R build/res.zip --auto-add-overlay --manifest AndroidManifest.xml --java build/gen
 
           find src -name "*.kt" > build/sources.txt
           kotlinc @build/sources.txt -classpath "$PLATFORM" -d build/obj
